@@ -57,7 +57,7 @@ export class World {
         const info = this._mat(m, mesh);
         const part = this._extract(geo, g, mesh.matrixWorld, flip);
         if (!part) continue;
-        this._bucket(buckets, info, part);
+        this._bucket(buckets, info, part, /^boulevard(\.\d+|_\d+)?$/i.test(mesh.name || ''));
       }
       if (++n % 120 === 0) { onProgress(0.5 + 0.2 * (n / meshes.length), 'Otimizando geometria…'); await tick(); }
     }
@@ -86,7 +86,6 @@ export class World {
         this.waterBox = this.waterBox ? this.waterBox.union(bb) : bb;
         seaYs.push(bb.max.y);
       }
-      if (b.info.road) for (const rp of b.road) this.roadPoints.push(rp);
       if (++bi % 8 === 0) { onProgress(0.7 + 0.1 * (bi / total), 'Montando cenário…'); await tick(); }
     }
 
@@ -107,11 +106,11 @@ export class World {
 
   _mat(m, mesh) {
     let r = this.matCache.get(m.uuid); if (r) return r;
-    const nm = ((m.name || '') + ' ' + (mesh.name || '')).toLowerCase();
+    const nm = (m.name || '').toLowerCase();   // só o material: o nome da malha engana (ex.: 'Grass_Trees' usa o material do chão)
     const water = nm.includes('water');
     const sea = water && !/reflect/.test(nm);
     const cut = /tree|fence|sign|palm|leaf/.test(nm);
-    const road = nm.includes('boulevard') && !nm.includes('sign') && !nm.includes('fence');
+    const road = false;
     const tex = m.map || null;
     if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; }
     const mat = new THREE.MeshLambertMaterial({
@@ -120,7 +119,7 @@ export class World {
       transparent: water, opacity: water ? 0.78 : 1, depthWrite: !water,
     });
     if (water) mat.color.set(0x8fd0e8);
-    const noCol = /tree|sign|palm|leaf/.test(nm);   // cercas e portões AGORA colidem
+    const noCol = /tree|sign/.test(nm);   // cercas e portões AGORA colidem
     r = { mat, water, sea, cut, road, collide: !water && !noCol };
     this.matCache.set(m.uuid, r); return r;
   }
@@ -141,13 +140,13 @@ export class World {
     return { P, N, U, hasN: !!na, tris: n / 3 };
   }
 
-  _bucket(buckets, info, part) {
+  _bucket(buckets, info, part, isRoad = false) {
     const add = (p, cx, cz) => {
       const key = cx + ',' + cz + '|' + info.mat.uuid;
       let b = buckets.get(key); if (!b) { b = { info, parts: [], road: [] }; buckets.set(key, b); }
       b.parts.push(p); return b;
     };
-    const grab = (b, P) => { if (!info.road) return; for (let i = 0; i < P.length; i += 90) if (b.road.length < 4000) b.road.push(new THREE.Vector3(P[i], P[i + 1], P[i + 2])); };
+    const grab = (b, P) => { if (!isRoad) return; for (let i = 0; i < P.length; i += 90) if (this.roadPoints.length < 20000) this.roadPoints.push(new THREE.Vector3(P[i], P[i + 1], P[i + 2])); };
     if (part.tris <= 1500) {
       const b = add(part, Math.floor(part.P[0] / CELL), Math.floor(part.P[2] / CELL)); grab(b, part.P); return;
     }
@@ -170,6 +169,7 @@ export class World {
     const down = new THREE.Vector3(0, -1, 0);
     const h = this.raycast(new THREE.Vector3(p.x, p.y + 1.5, p.z), down, 4);
     if (!h || h.normal.y < 0.97) return null;
+    if (this.waterY != null && h.point.y < this.waterY + 0.8) return null;
     if (this.raycast(h.point.clone().setY(h.point.y + 0.3), new THREE.Vector3(0, 1, 0), 10)) return null;
     const o = h.point.clone(); o.y += 0.6; const d = new THREE.Vector3();
     for (let a = 0; a < 8; a++) { d.set(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)); if (this.raycast(o, d, 2.5)) return null; }
@@ -205,11 +205,16 @@ export class World {
       const sorted = pts.slice().sort((a, b) => ((a.x - c.x) ** 2 + (a.z - c.z) ** 2) - ((b.x - c.x) ** 2 + (b.z - c.z) ** 2));
       for (const p of sorted.slice(0, 2500)) { const g = this._validRoad(p); if (g) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); return; } }
     }
-    // fallback: centro do mapa, chão sob o ponto mais alto do mapa
+    // fallback: sorteia pontos do mapa e aceita o primeiro "rua aberta" em terra firme
     const bb = new THREE.Box3(); this.chunks.forEach((m) => bb.union(m.geometry.boundingBox));
+    for (let i = 0; i < 4000; i++) {
+      const x = bb.min.x + Math.random() * (bb.max.x - bb.min.x), z = bb.min.z + Math.random() * (bb.max.z - bb.min.z);
+      const h = this.raycast(new THREE.Vector3(x, bb.max.y + 5, z), new THREE.Vector3(0, -1, 0), 2000);
+      if (!h) continue; const g = this._validRoad(h.point);
+      if (g && (this.waterY == null || g.y < this.waterY + 6)) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); return; }
+    }
     const ct = bb.getCenter(new THREE.Vector3());
-    const h = this.raycast(new THREE.Vector3(ct.x, bb.max.y + 10, ct.z), new THREE.Vector3(0, -1, 0), 1000);
-    this.spawn.set(ct.x, h ? h.point.y : 5, ct.z); this.spawnYaw = 0;
+    this.spawn.set(ct.x, bb.max.y, ct.z); this.spawnYaw = 0;
   }
 
   /** Raio contra a geometria que colide. Devolve { distance, point, normal } ou null. */
