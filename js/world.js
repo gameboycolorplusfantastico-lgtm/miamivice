@@ -100,7 +100,7 @@ export class World {
     }
     if (seaYs.length) { seaYs.sort((a, b) => a - b); this.waterY = seaYs[Math.floor(seaYs.length / 2)]; }
     this._findSpawn();
-    console.log('[mapa] spawn', this.spawn.toArray().map((n) => n.toFixed(1)), 'nível da água', this.waterY);
+    console.log('[mapa] spawn', this.spawn.toArray().map((n) => n.toFixed(1)), 'fonte', this.spawnSource, 'pontos de rua', this.roadPoints.length, 'nível da água', this.waterY);
     onProgress(1, 'Pronto');
   }
 
@@ -165,17 +165,30 @@ export class World {
   }
 
   /** Ponto de rua válido: chão plano, sem teto em cima e sem parede perto. Devolve ponto no chão ou null. */
-  _validRoad(p) {
+  _validRoad(p, tier = 0) {
     const down = new THREE.Vector3(0, -1, 0);
     const h = this.raycast(new THREE.Vector3(p.x, p.y + 1.5, p.z), down, 4);
-    if (!h || h.normal.y < 0.97) return null;
-    if (this.waterY != null && h.point.y < this.waterY + 0.8) return null;
+    if (!h || h.normal.y < 0.96) return null;
+    if (this.waterY != null && h.point.y < this.waterY + 0.15) return null;
     if (this.raycast(h.point.clone().setY(h.point.y + 0.3), new THREE.Vector3(0, 1, 0), 10)) return null;
-    const o = h.point.clone(); o.y += 0.6; const d = new THREE.Vector3();
-    for (let a = 0; a < 8; a++) { d.set(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)); if (this.raycast(o, d, 2.5)) return null; }
-    // rua de verdade = corredor aberto (sem muro/portão/casa) por 22 m nos dois sentidos de algum eixo
-    if (Math.max(this._clear(h.point, 1, 0), this._clear(h.point, 0, 1)) < 44) return null;
+    const o = h.point.clone(); o.y += 0.6; const d = new THREE.Vector3(); const R = tier >= 2 ? 1.5 : 2.5;
+    for (let a = 0; a < 8; a++) { d.set(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)); if (this.raycast(o, d, R)) return null; }
+    const need = tier === 0 ? 44 : tier === 1 ? 20 : 0;   // corredor aberto (rua de verdade) nos níveis 0/1
+    if (need && Math.max(this._clear(h.point, 1, 0), this._clear(h.point, 0, 1)) < need) return null;
     return h.point;
+  }
+
+  /** Ponto plano e livre perto do spawn (para colocar carros) — não depende de pontos de rua. */
+  findNearbyFlat(minD, maxD, taken = []) {
+    for (let i = 0; i < 80; i++) {
+      const ang = Math.random() * Math.PI * 2, r = minD + Math.random() * (maxD - minD);
+      const x = this.spawn.x + Math.cos(ang) * r, z = this.spawn.z + Math.sin(ang) * r;
+      if (!taken.every((t) => Math.hypot(x - t.x, z - t.z) > 8)) continue;
+      const h = this.raycast(new THREE.Vector3(x, this.spawn.y + 3, z), new THREE.Vector3(0, -1, 0), 8);
+      if (!h || h.normal.y < 0.97 || Math.abs(h.point.y - this.spawn.y) > 0.8) continue;
+      const g = this._validRoad(h.point, 2); if (g) return g;
+    }
+    return null;
   }
 
   /** Distância livre (até 22 m de cada lado) ao longo do eixo (dx,dz). */
@@ -194,27 +207,33 @@ export class World {
   findRoadSpot(minD, maxD, taken = []) {
     const c = this.roadPoints.filter((p) => { const d = Math.hypot(p.x - this.spawn.x, p.z - this.spawn.z); return d >= minD && d <= maxD && taken.every((t) => Math.hypot(p.x - t.x, p.z - t.z) > 14); });
     for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
-    for (const p of c.slice(0, 300)) { const g = this._validRoad(p); if (g) return g; }
+    for (const tier of [0, 1, 2]) for (const p of c.slice(0, 150)) { const g = this._validRoad(p, tier); if (g) return g; }
     return null;
   }
 
   _findSpawn() {
-    const pts = this.roadPoints;
+    const pts = this.roadPoints; this.spawnSource = 'nenhuma';
     if (pts.length) {
       const c = new THREE.Vector3(); pts.forEach((p) => c.add(p)); c.multiplyScalar(1 / pts.length);
       const sorted = pts.slice().sort((a, b) => ((a.x - c.x) ** 2 + (a.z - c.z) ** 2) - ((b.x - c.x) ** 2 + (b.z - c.z) ** 2));
-      for (const p of sorted.slice(0, 2500)) { const g = this._validRoad(p); if (g) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); return; } }
+      for (const tier of [0, 1, 2]) {
+        for (const p of sorted.slice(0, 1500)) { const g = this._validRoad(p, tier); if (g) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); this.spawnSource = 'rua (nível ' + tier + ')'; return; } }
+      }
     }
-    // fallback: sorteia pontos do mapa e aceita o primeiro "rua aberta" em terra firme
+    // fallback: sorteia pontos do mapa e aceita o primeiro plano/livre em terra firme e BAIXO (perto do nível do mar)
     const bb = new THREE.Box3(); this.chunks.forEach((m) => bb.union(m.geometry.boundingBox));
-    for (let i = 0; i < 4000; i++) {
-      const x = bb.min.x + Math.random() * (bb.max.x - bb.min.x), z = bb.min.z + Math.random() * (bb.max.z - bb.min.z);
-      const h = this.raycast(new THREE.Vector3(x, bb.max.y + 5, z), new THREE.Vector3(0, -1, 0), 2000);
-      if (!h) continue; const g = this._validRoad(h.point);
-      if (g && (this.waterY == null || g.y < this.waterY + 6)) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); return; }
+    for (const tier of [1, 2]) {
+      for (let i = 0; i < 3000; i++) {
+        const x = bb.min.x + Math.random() * (bb.max.x - bb.min.x), z = bb.min.z + Math.random() * (bb.max.z - bb.min.z);
+        const h = this.raycast(new THREE.Vector3(x, bb.max.y + 5, z), new THREE.Vector3(0, -1, 0), 2000);
+        if (!h) continue; const g = this._validRoad(h.point, tier);
+        if (g && (this.waterY == null || g.y < this.waterY + 4)) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); this.spawnSource = 'terreno (nível ' + tier + ')'; return; }
+      }
     }
+    // último recurso: qualquer chão no centro do mapa (nunca no ar)
     const ct = bb.getCenter(new THREE.Vector3());
-    this.spawn.set(ct.x, bb.max.y, ct.z); this.spawnYaw = 0;
+    const h = this.raycast(new THREE.Vector3(ct.x, bb.max.y + 5, ct.z), new THREE.Vector3(0, -1, 0), 2000);
+    this.spawn.set(ct.x, h ? h.point.y : 0, ct.z); this.spawnYaw = 0; this.spawnSource = 'último recurso';
   }
 
   /** Raio contra a geometria que colide. Devolve { distance, point, normal } ou null. */

@@ -40,13 +40,13 @@ export class Player {
 
   respawn() {
     const s = this.world.spawn; this.pos.set(s.x, s.y + 0.1, s.z); this.vel.set(0, 0, 0); this.vy = 0;
-    this.health = P.health; this.state = 'foot'; this.car = null; this.deadT = 0; this.root.rotation.set(0, 0, 0);
+    this.health = P.health; this.state = 'foot'; this.car = null; this.deadT = 0; this.root.rotation.set(0, 0, 0); this.spawnTime = this.time;
     this.scene.add(this.root); this.anim.base('Idle_Loop', 0.1); this.anim.overlay(null);
     this._equip(this.cur);
   }
 
   damage(n) {
-    if (this.state === 'dead') return; this.health -= n; this.hitFlash = 0.25;
+    if (this.state === 'dead' || this.time - (this.spawnTime ?? -9) < 3) return; this.health -= n; this.hitFlash = 0.25;
     if (this.health <= 0) this.die();
   }
   die() {

@@ -72,9 +72,11 @@ async function boot() {
       v.place(g.x, g.y, g.z, yaw); v.onCrash = (imp) => onCrash(v, imp);
       scene.add(v.pivot); cars.push(v); return v;
     };
-    mk(world.findRoadSpot(7, 30, taken) || world.findRoadSpot(5, 80, taken), 0);
-    for (let i = 1; i < Q.cars; i++) mk(world.findRoadSpot(20, 260, taken), i);
+    // 1º carro (Mini vermelho) GARANTIDO perto do jogador, alinhado com a rua
+    mk(world.findNearbyFlat(5, 12, taken) || world.findRoadSpot(5, 60, taken) || world.findNearbyFlat(5, 40, taken), 0);
+    for (let i = 1; i < Q.cars; i++) mk(world.findRoadSpot(20, 260, taken) || world.findNearbyFlat(15, 90, taken), i);
     camRig.yaw = (world.spawnYaw || 0);
+    $('msg').textContent = 'Spawn: ' + world.spawnSource + ' · carros: ' + cars.length;
     $('loading').classList.add('hidden'); $('start').classList.remove('hidden');
   } catch (e) {
     console.error(e);
