@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Miami Saints — Protótipo v0.1</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  :root { --acc:#ff3d7f; --bg:#0b0d12; --fg:#f2f4f8; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+  html,body { margin:0; height:100%; background:#000; color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; overflow:hidden; touch-action:none; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 30%, #231a3a 0%, #0b0d12 70%); z-index:50; text-align:center; padding:20px; }
+  .screen h1 { font-size:clamp(28px,6vw,64px); margin:0 0 6px; letter-spacing:.08em; text-transform:uppercase; background:linear-gradient(90deg,#ff3d7f,#ffb347); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .screen p { margin:4px 0; opacity:.8; max-width:640px; }
+  .bar { width:min(420px,80vw); height:10px; background:#222a; border-radius:6px; overflow:hidden; margin-top:18px; }
+  .bar > i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#ff3d7f,#ffb347); transition:width .2s; }
+  button.big { margin-top:22px; font-size:20px; font-weight:700; padding:14px 40px; border:0; border-radius:10px; background:var(--acc); color:#fff; cursor:pointer; }
+  .help { display:grid; grid-template-columns:auto auto; gap:2px 18px; text-align:left; margin-top:18px; font-size:13px; opacity:.85; }
+  .help b { color:#ffb347; font-weight:600; }
+  .hidden { display:none !important; }
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:10; font-weight:700; text-shadow:0 1px 3px #000c; }
+  #crosshair { position:absolute; left:50%; top:50%; width:14px; height:14px; margin:-7px; border:2px solid #fff; border-radius:50%; opacity:0; transition:opacity .12s; }
+  #crosshair.on { opacity:.9; }
+  #bars { position:absolute; left:16px; bottom:16px; width:200px; }
+  .hb { height:10px; background:#0008; border-radius:5px; overflow:hidden; margin-top:6px; }
+  .hb i { display:block; height:100%; background:#4cd964; width:100%; }
+  #weapon { position:absolute; right:16px; top:14px; font-size:20px; text-align:right; }
+  #weapon small { display:block; font-size:13px; opacity:.8; }
+  #speed { position:absolute; right:20px; bottom:20px; font-size:34px; }
+  #speed small { font-size:13px; opacity:.8; margin-left:4px; }
+  #hint { position:absolute; left:50%; bottom:90px; transform:translateX(-50%); font-size:16px; background:#0009; padding:6px 14px; border-radius:8px; opacity:0; transition:opacity .2s; white-space:nowrap; }
+  #hint.on { opacity:1; }
+  #wasted { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:clamp(40px,10vw,120px); color:#c8102e; letter-spacing:.1em; background:#0007; opacity:0; transition:opacity .6s; }
+  #wasted.on { opacity:1; }
+  #msg { position:absolute; left:50%; top:16px; transform:translateX(-50%); font-size:14px; opacity:.85; }
+  #hit { position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px; opacity:0; transition:opacity .15s; }
+  #hit.on { opacity:1; }
+  #hit::before,#hit::after { content:""; position:absolute; left:50%; top:0; width:2px; height:100%; background:#fff; transform:translateX(-50%) rotate(45deg); }
+  #hit::after { transform:translateX(-50%) rotate(-45deg); }
+  #settings { position:fixed; right:10px; top:48px; z-index:60; background:#000b; padding:10px 12px; border-radius:10px; font-size:13px; display:none; }
+  #settings label { display:block; margin:6px 0; }
+  #gear { position:fixed; right:10px; top:10px; z-index:60; width:34px; height:34px; border-radius:50%; background:#000a; color:#fff; border:0; font-size:18px; display:none; }
+  /* Touch controls */
+  #touch { position:fixed; inset:0; z-index:20; display:none; }
+  body.is-touch #touch { display:block; }
+  #joy { position:absolute; left:0; bottom:0; width:42%; height:55%; }
+  #joyBase { position:absolute; left:40px; bottom:46px; width:120px; height:120px; border-radius:50%; background:#fff2; border:2px solid #fff5; }
+  #joyKnob { position:absolute; left:40px; top:40px; width:40px; height:40px; border-radius:50%; background:#fffc; }
+  #lookzone { position:absolute; right:0; top:0; width:50%; height:100%; }
+  .tb { position:absolute; width:62px; height:62px; border-radius:50%; background:#0007; border:2px solid #fff6; color:#fff; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; touch-action:none; }
+  .tb.on { background:#ff3d7f99; }
+  #t-fire { right:26px; bottom:120px; width:84px; height:84px; font-size:14px; }
+  #t-aim { right:120px; bottom:150px; }
+  #t-jump { right:122px; bottom:50px; }
+  #t-use { right:200px; bottom:110px; }
+  #t-reload { right:26px; bottom:30px; width:54px; height:54px; }
+  #t-sprint { left:200px; bottom:70px; }
+  #t-next { right:20px; top:70px; width:54px; height:54px; }
+  #t-brake { right:122px; bottom:50px; }
+  body.in-car #t-jump, body.in-car #t-aim, body.in-car #t-sprint { display:none; }
+  body:not(.in-car) #t-brake { display:none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="crosshair"></div><div id="hit"></div>
+  <div id="msg"></div>
+  <div id="bars">
+    <div id="hpText">VIDA</div><div class="hb"><i id="hp"></i></div>
+  </div>
+  <div id="weapon"><span id="wname">Punhos</span><small id="wammo"></small></div>
+  <div id="speed" class="hidden"><span id="spd">0</span><small>km/h</small></div>
+  <div id="hint"></div>
+  <div id="wasted">WASTED</div>
+</div>
+
+<div id="touch">
+  <div id="joy"><div id="joyBase"><div id="joyKnob"></div></div></div>
+  <div id="lookzone"></div>
+  <div class="tb" id="t-fire" data-act="fire">FOGO</div>
+  <div class="tb" id="t-aim" data-act="aim">MIRA</div>
+  <div class="tb" id="t-jump" data-act="jump">PULAR</div>
+  <div class="tb" id="t-brake" data-act="jump">FREIO<br>MÃO</div>
+  <div class="tb" id="t-use" data-act="use">ENTRAR</div>
+  <div class="tb" id="t-reload" data-act="reload">RECAR.</div>
+  <div class="tb" id="t-sprint" data-act="sprint">CORRER</div>
+  <div class="tb" id="t-next" data-act="next">ARMA</div>
+</div>
+
+<button id="gear">⚙</button>
+<div id="settings">
+  <label>Qualidade
+    <select id="qual"><option value="low">Baixa</option><option value="med">Média</option><option value="high">Alta</option></select>
+  </label>
+  <label>Sensibilidade <input id="sens" type="range" min="0.3" max="2.5" step="0.1" value="1"></label>
+  <label>Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+</div>
+
+<div id="loading" class="screen">
+  <h1>Miami Saints</h1>
+  <p id="loadTxt">Carregando…</p>
+  <div class="bar"><i id="loadBar"></i></div>
+  <p style="font-size:12px;opacity:.5;margin-top:18px">O mapa tem ~50&nbsp;MB — a primeira carga pode levar um tempo.</p>
+</div>
+
+<div id="start" class="screen hidden">
+  <h1>Miami Saints</h1>
+  <p>Protótipo v0.1 — mundo aberto, tiro, direção e pedestres</p>
+  <div class="help">
+    <b>WASD</b><span>Andar</span>
+    <b>Shift / C / V</b><span>Correr / Agachar / Rolar</span>
+    <b>Espaço</b><span>Pular (a pé) · Freio de mão (carro)</span>
+    <b>Mouse / Botão esq.</b><span>Câmera / Atirar</span>
+    <b>Botão dir.</b><span>Mirar</span>
+    <b>1–6 / Q / E / roda</b><span>Trocar de arma</span>
+    <b>R</b><span>Recarregar · desvirar carro</span>
+    <b>F</b><span>Entrar / sair do carro</span>
+    <b>Controle</b><span>Analógicos, RT/LT, A, X, Y, LB/RB</span>
+  </div>
+  <button class="big" id="playBtn">JOGAR</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/build/index.module.js"
+  }
+}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

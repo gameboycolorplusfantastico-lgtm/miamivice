@@ -1,0 +1,15 @@
+MIAMI SAINTS — protótipo v0.1 (jogo estilo GTA, Three.js)
+
+COMO JOGAR
+1) Precisa de internet na 1a vez (three.js e three-mesh-bvh vêm de CDN, ver index.html).
+2) Abra um servidor local NESTA pasta (módulos ES não rodam via file://):
+     Windows: duplo clique em INICIAR.bat   |  Mac/Linux: ./iniciar.sh
+   ou:  python -m http.server 8080   -> http://localhost:8080
+3) Celular: abra http://IP-DO-PC:8080 na mesma rede Wi-Fi.
+
+CONTROLES: WASD, mouse, Shift correr, C agachar, V rolar, Espaço pular/freio de mão,
+botão esq. atirar, dir. mirar, R recarregar, 1-6/Q/E armas, F entrar/sair do carro.
+Controle (Xbox/PS): analógicos, RT/LT, A pular, X recarregar, Y entrar/sair, LB/RB armas.
+Celular: joystick + botões na tela.
+
+AJUSTES VISUAIS: js/config.js (arma na mão: weaponHold; motorista: driverSeat; física: js/vehicle.js).
