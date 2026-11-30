@@ -60,23 +60,21 @@ async function boot() {
     camRig = new CameraRig(camera, world);
     peds = new Peds(scene, world, assets, Q.npcs);
     player = new Player(scene, world, assets, sound, fx, peds);
-    player.respawn(); camRig.yaw = Math.PI;
+    player.respawn();
 
-    // carros: o primeiro ao lado do jogador, o resto espalhado pelas ruas
+    // carros: o primeiro perto do jogador, os outros espalhados pelas ruas (sempre em pontos de rua válidos)
     const paints = [0xd22b2b, 0x1f6fd1, 0xf2c200, 0x2b2b2f, 0xe8e8ea, 0x2aa66a, 0xff7a1a, 0x8e44ad];
-    const mk = (x, z, yaw, i) => {
-      const g = world.groundAt(x, z, world.spawn.y + 40, 120);
-      if (!g) return null;
+    const taken = [world.spawn];
+    const mk = (g, i) => {
+      if (!g) return null; taken.push(g);
       const v = new Vehicle(carGltf, world, paints[i % paints.length]);
-      v.place(g.point.x, g.point.y, g.point.z, yaw); v.onCrash = (imp) => onCrash(v, imp);
+      const yaw = world.roadYaw(g) + (Math.random() < 0.5 ? 0 : Math.PI);
+      v.place(g.x, g.y, g.z, yaw); v.onCrash = (imp) => onCrash(v, imp);
       scene.add(v.pivot); cars.push(v); return v;
     };
-    mk(world.spawn.x + 5, world.spawn.z + 3, 0, 0);
-    const rp = world.roadPoints.filter((p) => p.distanceTo(world.spawn) < 260 && p.distanceTo(world.spawn) > 15);
-    for (let i = 1; i < Q.cars && rp.length; i++) {
-      const p = rp[Math.floor(Math.random() * rp.length)];
-      mk(p.x, p.z, Math.floor(Math.random() * 4) * Math.PI / 2, i);
-    }
+    mk(world.findRoadSpot(7, 30, taken) || world.findRoadSpot(5, 80, taken), 0);
+    for (let i = 1; i < Q.cars; i++) mk(world.findRoadSpot(20, 260, taken), i);
+    camRig.yaw = (world.spawnYaw || 0);
     $('loading').classList.add('hidden'); $('start').classList.remove('hidden');
   } catch (e) {
     console.error(e);

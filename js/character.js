@@ -171,7 +171,8 @@ export class Animator {
 export function createTommy(assets) {
   const root = SkeletonUtils.clone(assets.rig);
   const mannequin = firstSkinned(root);
-  mannequin.visible = false;
+  // o manequim tem 2 malhas (corpo laranja + juntas ROXAS): esconder todas
+  root.traverse((o) => { if (o.isSkinnedMesh || o.isMesh) o.visible = false; });
   root.updateMatrixWorld(true);
   const geo = skinTommyToRig(assets.tommyGeo, mannequin);
   const mat = new THREE.MeshLambertMaterial({ map: assets.tommyTex, color: assets.tommyTex ? 0xffffff : 0xcc9966, side: THREE.DoubleSide });

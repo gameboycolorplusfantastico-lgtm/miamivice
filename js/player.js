@@ -39,7 +39,7 @@ export class Player {
   }
 
   respawn() {
-    const s = this.world.spawn; this.pos.set(s.x, s.y + 0.1, s.z + 3); this.vel.set(0, 0, 0); this.vy = 0;
+    const s = this.world.spawn; this.pos.set(s.x, s.y + 0.1, s.z); this.vel.set(0, 0, 0); this.vy = 0;
     this.health = P.health; this.state = 'foot'; this.car = null; this.deadT = 0; this.root.rotation.set(0, 0, 0);
     this.scene.add(this.root); this.anim.base('Idle_Loop', 0.1); this.anim.overlay(null);
     this._equip(this.cur);
@@ -164,7 +164,7 @@ export class Player {
     let groundY = gh ? gh.point.y : -1e9;
     // água
     let swim = false;
-    if (world.waterY != null && world.waterBox && this.pos.x > world.waterBox.min.x && this.pos.x < world.waterBox.max.x && this.pos.z > world.waterBox.min.z && this.pos.z < world.waterBox.max.z) {
+    if (world.waterY != null && world.waterBox && preY < world.waterY + 1.0 && this.pos.x > world.waterBox.min.x && this.pos.x < world.waterBox.max.x && this.pos.z > world.waterBox.min.z && this.pos.z < world.waterBox.max.z) {
       const floatY = world.waterY - 1.15;
       if (groundY < floatY - 0.05) { groundY = floatY; swim = true; }
     }
@@ -177,7 +177,7 @@ export class Player {
       this.pos.y = groundY; this.vy = 0;
     } else this.grounded = false;
     this.swimming = swim && this.grounded;
-    if (this.pos.y < -300 || (world.waterY != null && this.pos.y < world.waterY - 40)) { this.respawn(); return; }
+    if (this.pos.y < world.spawn.y - 250) { this.respawn(); return; }
     this.root.rotation.y = this.yaw;
 
     // ---------- combate

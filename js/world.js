@@ -64,7 +64,7 @@ export class World {
     // libera o FBX original
     fbx.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
 
-    let bi = 0; const total = buckets.size;
+    let bi = 0; const total = buckets.size; const seaYs = [];
     for (const b of buckets.values()) {
       const geo = new THREE.BufferGeometry();
       let count = 0; for (const p of b.parts) count += p.P.length;
@@ -81,10 +81,10 @@ export class World {
       mesh.castShadow = !b.info.water && !b.info.cut; mesh.receiveShadow = !b.info.water;
       mesh.userData.collide = b.info.collide;
       this.group.add(mesh); this.chunks.push(mesh);
-      if (b.info.water) {
+      if (b.info.sea) {   // só o mar/rio de verdade (planos de reflexo de prédios NÃO contam)
         const bb = geo.boundingBox.clone();
         this.waterBox = this.waterBox ? this.waterBox.union(bb) : bb;
-        this.waterY = Math.max(this.waterY ?? -1e9, bb.max.y);
+        seaYs.push(bb.max.y);
       }
       if (b.info.road) for (const rp of b.road) this.roadPoints.push(rp);
       if (++bi % 8 === 0) { onProgress(0.7 + 0.1 * (bi / total), 'Montando cenário…'); await tick(); }
@@ -99,7 +99,9 @@ export class World {
       this.colliders.push(m);
       if (++ci % 6 === 0) { onProgress(0.8 + 0.2 * (ci / cols.length), 'Construindo colisão…'); await tick(); }
     }
+    if (seaYs.length) { seaYs.sort((a, b) => a - b); this.waterY = seaYs[Math.floor(seaYs.length / 2)]; }
     this._findSpawn();
+    console.log('[mapa] spawn', this.spawn.toArray().map((n) => n.toFixed(1)), 'nível da água', this.waterY);
     onProgress(1, 'Pronto');
   }
 
@@ -107,6 +109,7 @@ export class World {
     let r = this.matCache.get(m.uuid); if (r) return r;
     const nm = ((m.name || '') + ' ' + (mesh.name || '')).toLowerCase();
     const water = nm.includes('water');
+    const sea = water && !/reflect/.test(nm);
     const cut = /tree|fence|sign|palm|leaf/.test(nm);
     const road = nm.includes('boulevard') && !nm.includes('sign') && !nm.includes('fence');
     const tex = m.map || null;
@@ -117,7 +120,7 @@ export class World {
       transparent: water, opacity: water ? 0.78 : 1, depthWrite: !water,
     });
     if (water) mat.color.set(0x8fd0e8);
-    r = { mat, water, cut, road, collide: !water && !cut };
+    r = { mat, water, sea, cut, road, collide: !water && !cut };
     this.matCache.set(m.uuid, r); return r;
   }
 
@@ -161,20 +164,52 @@ export class World {
     }
   }
 
+  /** Ponto de rua válido: chão plano, sem teto em cima e sem parede perto. Devolve ponto no chão ou null. */
+  _validRoad(p) {
+    const down = new THREE.Vector3(0, -1, 0);
+    const h = this.raycast(new THREE.Vector3(p.x, p.y + 1.5, p.z), down, 4);
+    if (!h || h.normal.y < 0.97) return null;
+    if (this.raycast(h.point.clone().setY(h.point.y + 0.3), new THREE.Vector3(0, 1, 0), 10)) return null;
+    const o = h.point.clone(); o.y += 0.6; const d = new THREE.Vector3();
+    for (let a = 0; a < 8; a++) { d.set(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)); if (this.raycast(o, d, 2.5)) return null; }
+    return h.point;
+  }
+
+  /** Orientação (yaw) ao longo da rua: eixo X ou Z com maior trecho plano contínuo. */
+  roadYaw(p) {
+    const ext = (dx, dz) => {
+      let total = 0;
+      for (const sgn of [1, -1]) {
+        for (let k = 1; k <= 8; k++) {
+          const h = this.raycast(new THREE.Vector3(p.x + dx * sgn * k * 5, p.y + 1.5, p.z + dz * sgn * k * 5), new THREE.Vector3(0, -1, 0), 4);
+          if (!h || Math.abs(h.point.y - p.y) > 0.3 || h.normal.y < 0.95) break; total++;
+        }
+      }
+      return total;
+    };
+    return ext(1, 0) > ext(0, 1) ? Math.PI / 2 : 0;
+  }
+
+  /** Procura um ponto de rua entre minD e maxD do spawn, longe de 'taken'. */
+  findRoadSpot(minD, maxD, taken = []) {
+    const c = this.roadPoints.filter((p) => { const d = Math.hypot(p.x - this.spawn.x, p.z - this.spawn.z); return d >= minD && d <= maxD && taken.every((t) => Math.hypot(p.x - t.x, p.z - t.z) > 14); });
+    for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
+    for (const p of c.slice(0, 120)) { const g = this._validRoad(p); if (g) return g; }
+    return null;
+  }
+
   _findSpawn() {
     const pts = this.roadPoints;
     if (pts.length) {
       const c = new THREE.Vector3(); pts.forEach((p) => c.add(p)); c.multiplyScalar(1 / pts.length);
-      let best = null, bd = 1e12;
-      for (const p of pts) { const d = (p.x - c.x) ** 2 + (p.z - c.z) ** 2; if (d < bd) { bd = d; best = p; } }
-      const h = this.raycast(new THREE.Vector3(best.x, best.y + 30, best.z), new THREE.Vector3(0, -1, 0), 80);
-      this.spawn.set(best.x, h ? h.point.y : best.y, best.z);
-    } else {
-      const bb = new THREE.Box3(); this.chunks.forEach((m) => bb.union(m.geometry.boundingBox));
-      const c = bb.getCenter(new THREE.Vector3());
-      const h = this.raycast(new THREE.Vector3(c.x, bb.max.y + 10, c.z), new THREE.Vector3(0, -1, 0), 1000);
-      this.spawn.set(c.x, h ? h.point.y : 5, c.z);
+      const sorted = pts.slice().sort((a, b) => ((a.x - c.x) ** 2 + (a.z - c.z) ** 2) - ((b.x - c.x) ** 2 + (b.z - c.z) ** 2));
+      for (const p of sorted.slice(0, 600)) { const g = this._validRoad(p); if (g) { this.spawn.copy(g); this.spawnYaw = this.roadYaw(g); return; } }
     }
+    // fallback: centro do mapa, chão sob o ponto mais alto do mapa
+    const bb = new THREE.Box3(); this.chunks.forEach((m) => bb.union(m.geometry.boundingBox));
+    const ct = bb.getCenter(new THREE.Vector3());
+    const h = this.raycast(new THREE.Vector3(ct.x, bb.max.y + 10, ct.z), new THREE.Vector3(0, -1, 0), 1000);
+    this.spawn.set(ct.x, h ? h.point.y : 5, ct.z); this.spawnYaw = 0;
   }
 
   /** Raio contra a geometria que colide. Devolve { distance, point, normal } ou null. */
