@@ -1,0 +1,88 @@
+name: Descompactar ZIP
+
+on:
+  # 1) Upload de .zip direto no repositório (Add file > Upload files / git push)
+  push:
+    branches: [main, master]
+    paths: ['**.zip']
+  # 2) Anexar .zip numa Release (aceita arquivos maiores)
+  release:
+    types: [published]
+  # 3) Rodar manualmente numa release já existente (Actions > Run workflow)
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag da release com os ZIPs (opcional)'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: descompactar-zip
+  cancel-in-progress: false
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar ZIPs da release
+        if: env.TAG != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "$TAG" --pattern '*.zip' --dir "$RUNNER_TEMP/rel"
+
+      - name: Descompactar
+        run: |
+          set -e
+          extract() {
+            local zip="$1" dest="$2" tmp
+            tmp=$(mktemp -d)
+            unzip -q -o "$zip" -d "$tmp"
+            rm -rf "$tmp/.git" "$tmp/.github" "$tmp/__MACOSX"
+            # se o zip tem uma única pasta na raiz, usa o conteúdo dela
+            local src="$tmp"
+            if [ "$(find "$tmp" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] && [ -d "$(find "$tmp" -mindepth 1 -maxdepth 1)" ]; then
+              src="$(find "$tmp" -mindepth 1 -maxdepth 1)"
+            fi
+            mkdir -p "$dest"
+            cp -a "$src"/. "$dest"/
+            rm -rf "$tmp"
+          }
+
+          # ZIPs enviados ao repositório: extrai na mesma pasta e apaga o .zip
+          while IFS= read -r -d '' z; do
+            echo "Descompactando $z"
+            extract "$z" "$(dirname "$z")"
+            git rm -q -f "$z"
+          done < <(git ls-files -z '*.zip')
+
+          # ZIPs da release: extrai na raiz do repositório
+          if [ -d "$RUNNER_TEMP/rel" ]; then
+            for z in "$RUNNER_TEMP"/rel/*.zip; do
+              [ -e "$z" ] || continue
+              echo "Descompactando release: $z"
+              extract "$z" "."
+            done
+          fi
+
+          # Git bloqueia arquivos > 100 MB: remove e avisa
+          find . -path ./.git -prune -o -type f -size +100M -print | while read -r f; do
+            echo "::warning::$f passa de 100 MB e não pode ir para o repositório; foi ignorado."
+            rm -f "$f"
+          done
+
+      - name: Commit e push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nada para commitar."; exit 0; fi
+          git commit -m "Descompactar ZIP automaticamente"
+          git pull --rebase
+          git push
