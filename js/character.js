@@ -109,6 +109,21 @@ function skinTommyToRig(geoSrc, mannequin) {
     }
     let tot = 0; for (let k = 0; k < 4; k++) tot += skinWeight[i * 4 + k]; for (let k = 0; k < 4; k++) skinWeight[i * 4 + k] /= tot;
   }
+  // TORSO RÍGIDO: o tronco do Tommy não deforma (fica com o formato original), só acompanha o osso.
+  const bi = (n) => bones.findIndex((b) => b.name === n);
+  const iPel = bi('pelvis'), iSp = bi('spine_02'), iNeck = bi('neck_01'), iArm = bi('upperarm_l');
+  if (iPel >= 0 && iSp >= 0 && iNeck >= 0 && iArm >= 0) {
+    const yP = bp[iPel].y, yN = bp[iNeck].y, armX = Math.abs(bp[iArm].x);
+    const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < pa.count; i++) {
+      const x = pa.getX(i), y = pa.getY(i);
+      if (Math.abs(x) < armX - 0.025 && y > yP - 0.02 && y < yN - 0.04) {
+        const t = sstep(yP - 0.02, yP + 0.14, y);
+        skinIndex[i * 4] = iSp; skinIndex[i * 4 + 1] = iPel; skinIndex[i * 4 + 2] = 0; skinIndex[i * 4 + 3] = 0;
+        skinWeight[i * 4] = t; skinWeight[i * 4 + 1] = 1 - t; skinWeight[i * 4 + 2] = 0; skinWeight[i * 4 + 3] = 0;
+      }
+    }
+  }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
   return geo;
@@ -197,10 +212,10 @@ export function createPed(assets, color) {
   return { root, skinned: m, bones };
 }
 
-/** Coloca a arma na mão direita com o mapeamento de eixos (barril→dedos, topo→polegar). */
-export function holdWeapon(bones, model) {
+/** Coloca a arma na mão direita: o ponto do cabo (grip) fica dentro do punho; cria pontos 'muzzle' e 'fore'. */
+export function holdWeapon(bones, model, id) {
   const holder = new THREE.Group();
-  // eixos da arma → eixos da mão: x_w→y_h, y_w→z_h, z_w→x_h
+  // eixos da arma → eixos da mão: x_w→y_h (dedos/cano), y_w→z_h (polegar/topo), z_w→x_h
   const m = new THREE.Matrix4().set(
     0, 0, 1, 0,
     1, 0, 0, 0,
@@ -210,14 +225,41 @@ export function holdWeapon(bones, model) {
   const e = CONFIG.weaponHold;
   holder.position.set(e.pos[0], e.pos[1], e.pos[2]);
   holder.rotateX(THREE.MathUtils.degToRad(e.rot[0])); holder.rotateY(THREE.MathUtils.degToRad(e.rot[1])); holder.rotateZ(THREE.MathUtils.degToRad(e.rot[2]));
+  const g = CONFIG.weaponGrip[id] || { grip: [0, 0], fore: null, two: false };
   const inner = model.clone();
   const bb = new THREE.Box3().setFromObject(inner);
   const cz = (bb.min.z + bb.max.z) / 2, cy = (bb.min.y + bb.max.y) / 2;
-  inner.position.z -= cz;                       // centraliza a arma lateralmente na palma
+  inner.position.set(-g.grip[0], -g.grip[1], -cz);   // cabo no centro da palma
   holder.add(inner);
-  const muzzle = new THREE.Object3D(); muzzle.position.set(bb.max.x, cy + 0.01, cz); // espaço local da arma
-  inner.add(muzzle);
-  bones.hand_r.add(holder);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(bb.max.x, id === 'bat' ? bb.max.y : cy + 0.01, cz); inner.add(muzzle);
+  if (id === 'bat') { muzzle.position.set((bb.min.x + bb.max.x) / 2, bb.max.y, cz); }
   holder.userData.muzzle = muzzle;
+  if (g.fore) { const f = new THREE.Object3D(); f.position.set(g.fore[0], g.fore[1], cz); inner.add(f); holder.userData.fore = f; }
+  holder.userData.two = !!g.two;
+  bones.hand_r.add(holder);
   return holder;
+}
+
+/** IK de 2 ossos (CCD) para o braço esquerdo alcançar a empunhadura da arma. w = peso 0..1. */
+export function solveArmIK(upper, lower, hand, target, w) {
+  const saved = [upper, lower, hand].map((b) => b.quaternion.clone());
+  const pS = upper.getWorldPosition(new THREE.Vector3());
+  const l1 = lower.getWorldPosition(new THREE.Vector3()).distanceTo(pS);
+  const l2 = hand.getWorldPosition(new THREE.Vector3()).distanceTo(lower.getWorldPosition(new THREE.Vector3()));
+  const dir = target.clone().sub(pS); const dist = Math.min(dir.length(), (l1 + l2) * 0.985);
+  const T = pS.clone().add(dir.normalize().multiplyScalar(dist));
+  const bp = new THREE.Vector3(), ep = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const dq = new THREE.Quaternion(), wq = new THREE.Quaternion(), pq = new THREE.Quaternion();
+  for (let it = 0; it < 6; it++) {
+    for (const bone of [lower, upper]) {
+      bone.getWorldPosition(bp); hand.getWorldPosition(ep);
+      a.copy(ep).sub(bp).normalize(); b.copy(T).sub(bp).normalize();
+      dq.setFromUnitVectors(a, b);
+      bone.getWorldQuaternion(wq); dq.multiply(wq);
+      bone.parent.getWorldQuaternion(pq); pq.invert();
+      bone.quaternion.copy(pq.multiply(dq)); bone.updateMatrixWorld(true);
+    }
+  }
+  [upper, lower, hand].forEach((bn, i) => { const solved = bn.quaternion.clone(); bn.quaternion.copy(saved[i]).slerp(solved, w); });
+  upper.updateMatrixWorld(true);
 }

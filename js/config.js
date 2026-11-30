@@ -10,7 +10,15 @@ export const CONFIG = {
   map: { scale: 0.01 },                 // o FBX está em centímetros
   player: { walk: 1.7, jog: 4.2, sprint: 6.8, crouch: 1.6, aimMove: 2.3, jump: 5.4, gravity: 18, radius: 0.32, height: 1.8, health: 100 },
   // Dono da arma na mão direita: rotação mapeia eixos da arma (barril=+X, topo=+Y) para o osso hand_r
-  weaponHold: { pos: [0.0, 0.07, 0.0], rot: [0, 0, 0] /* euler extra em graus, ajuste fino */ },
+  weaponHold: { pos: [0.0, 0.035, 0.0], rot: [0, 0, 0] /* palma da mão; euler extra em graus p/ ajuste fino */ },
+  // grip = ponto do cabo (coords da arma) que fica DENTRO do punho; fore = onde a mão esquerda segura; two = duas mãos
+  weaponGrip: {
+    colt45:  { grip: [0.035, -0.020], fore: null,           two: false },
+    uzi:     { grip: [0.020, -0.045], fore: [0.105, 0.060],  two: true  },
+    shotgun: { grip: [0.030, -0.040], fore: [0.460, 0.050],  two: true  },
+    ak47:    { grip: [0.030, -0.050], fore: [0.420, 0.030],  two: true  },
+    bat:     { grip: [0.068, -0.090], fore: null,           two: false },
+  },
   // Posição do motorista dentro do carro (espaço do carro, metros)
   driverSeat: { x: 0.36, y: 0.28, z: -0.12, yaw: 0 },
   weapons: [

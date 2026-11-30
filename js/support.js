@@ -51,7 +51,7 @@ export class CameraRig {
   }
   look(inp, dt) {
     if (Math.abs(inp.lookX) + Math.abs(inp.lookY) > 1e-4) this.lastLook = this.t;
-    this.yaw -= inp.lookX; this.pitch = clamp(this.pitch - inp.lookY, -1.25, 1.0);
+    this.yaw -= inp.lookX; this.pitch = clamp(this.pitch - inp.lookY, -1.05, 0.6);
   }
   forwardDir() { const cp = Math.cos(this.pitch); return V3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp); }
   update(dt, mode, target, car) {
@@ -75,11 +75,23 @@ export class CameraRig {
     const pivot = target.clone(); pivot.y += height;
     const fwd = this.forwardDir(); const right = V3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
     const want = pivot.clone().addScaledVector(fwd, -this.dist).addScaledVector(right, this.shoulder);
-    // colisão: do pivô até a câmera
+    // colisão: 5 raios do pivô até a câmera (centro + 4 deslocados), pega o mais curto
     const to = want.clone().sub(pivot); const L = to.length(); to.normalize();
-    const h = this.world.raycast(pivot, to, L + 0.3);
-    const use = h ? Math.max(0.5, h.distance - 0.3) : L;
-    this.cam.position.copy(pivot).addScaledVector(to, use);
+    const up = V3(0, 1, 0); let frac = 1;
+    for (const [rx, ry] of [[0, 0], [0.22, 0], [-0.22, 0], [0, 0.22], [0, -0.22]]) {
+      const end = want.clone().addScaledVector(right, rx).addScaledVector(up, ry);
+      const d = end.clone().sub(pivot); const Ld = d.length(); d.normalize();
+      const h = this.world.raycast(pivot, d, Ld);
+      if (h) frac = Math.min(frac, Math.max(0.08, (h.distance - 0.2) / Ld));
+    }
+    const target_use = L * frac;
+    if (this.use === undefined) this.use = target_use;
+    // aproxima na hora quando bate na parede; afasta suave quando libera
+    this.use = target_use < this.use ? target_use : this.use + (target_use - this.use) * Math.min(1, dt * 4);
+    this.cam.position.copy(pivot).addScaledVector(to, this.use);
+    // não deixa a câmera entrar no chão
+    const gd = this.world.raycast(this.cam.position.clone().setY(this.cam.position.y + 1.2), V3(0, -1, 0), 1.6);
+    if (gd && this.cam.position.y < gd.point.y + 0.35) this.cam.position.y = gd.point.y + 0.35;
     if (this.shake > 0) { this.cam.position.add(V3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(this.shake * 0.15)); this.shake = Math.max(0, this.shake - dt * 2.5); }
     this.cam.rotation.set(this.pitch, this.yaw + Math.PI, 0);
   }

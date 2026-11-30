@@ -125,6 +125,7 @@ function frame(now) {
   if (driving && input.pressed('reload') && player.car.flipTimer > 1.5) player.car.rightSelf();
 
   player.update(dt, input, camRig, cars, hud);
+  player.applyIK(dt);
   peds.update(dt, { pos: driving ? player.car.pivot.position : player.pos }, cars, () => hud.kill());
   fx.update(dt);
 

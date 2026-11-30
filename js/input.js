@@ -81,8 +81,8 @@ export class Input {
     let mx = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
     let my = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
     mx += this.joy.x; my += this.joy.y;
-    let lx = this.mdx * 0.0022 * this.sens + this.tlook.dx * 0.0050 * this.sens;
-    let ly = this.mdy * 0.0022 * this.sens + this.tlook.dy * 0.0050 * this.sens;
+    let lx = this.mdx * 0.0022 * this.sens + this.tlook.dx * 0.0034 * this.sens;
+    let ly = this.mdy * 0.0022 * this.sens + this.tlook.dy * 0.0034 * this.sens;
     this.mdx = this.mdy = 0; this.tlook.dx = this.tlook.dy = 0;
     let lt = 0, rt = 0, b = (i) => false;
     if (p) {
@@ -91,6 +91,7 @@ export class Input {
       lt = p.buttons[6] ? p.buttons[6].value : 0; rt = p.buttons[7] ? p.buttons[7].value : 0;
       b = (i) => !!(p.buttons[i] && p.buttons[i].pressed);
     }
+    const lim = (v) => Math.max(-0.28, Math.min(0.28, v)); lx = lim(lx); ly = lim(ly);
     const len = Math.hypot(mx, my); if (len > 1) { mx /= len; my /= len; }
     const slot = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].findIndex((c) => k(c)) + 1;
     const s = this.s;
@@ -110,6 +111,7 @@ export class Input {
     s.steer = -mx; // + = esquerda
     s.handbrake = s.jump;
     this.wheel = 0;
+    Object.assign(this, s);   // moveX, moveY, fire, aim, jump, sprint... acessíveis como inp.xxx
     for (const key of ['use', 'reload', 'next', 'prev', 'roll', 'jump', 'fire']) {
       this.now[key] = !!s[key];
     }

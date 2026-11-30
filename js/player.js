@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createTommy, Animator, holdWeapon } from './character.js';
+import { createTommy, Animator, holdWeapon, solveArmIK } from './character.js';
 import { CONFIG } from './config.js';
 import { angDiff } from './support.js';
 
@@ -19,12 +19,12 @@ export class Player {
 
     this.inv = CONFIG.weapons.map((w) => ({ def: w, mag: w.mag || 0, reserve: w.reserve || 0 }));
     this.holders = {};
-    for (const w of CONFIG.weapons) if (w.model) { const h = holdWeapon(this.bones, assets.weapons[w.id]); h.visible = false; this.holders[w.id] = h; }
+    for (const w of CONFIG.weapons) if (w.model) { const h = holdWeapon(this.bones, assets.weapons[w.id], w.id); h.visible = false; this.holders[w.id] = h; }
     this.cur = 2; // Colt .45
     this.crouch = false; this.rollT = 0; this.landT = 0; this.air = false; this.jumpT = 0;
     this.nextFire = 0; this.reloadT = 0; this.lastShot = -9; this.lockUp = 0; this.meleeT = 0; this.meleeHit = false; this.punchSide = 0;
     this.aiming = false; this.kick = 0; this.hitFlash = 0;
-    this.swimming = false;
+    this.swimming = false; this.ikW = 0; this.armedPose = false;
     this._equip(this.cur);
     this.anim.base('Idle_Loop', 0);
   }
@@ -115,7 +115,7 @@ export class Player {
 
     this.aiming = !melee && inp.aim;
     const firingRecent = this.time - this.lastShot < 1.4;
-    const armedPose = !melee && (this.aiming || firingRecent);
+    const armedPose = !melee && (this.aiming || firingRecent); this.armedPose = armedPose;
     if (inp.crouch && !this.crouchHeld) this.crouch = !this.crouch; this.crouchHeld = inp.crouch;
     if (this.swimming) this.crouch = false;
 
@@ -222,6 +222,17 @@ export class Player {
       const p = cam.pitch; const name = p > 0.22 ? 'Pistol_Aim_Up' : p < -0.22 ? 'Pistol_Aim_Down' : 'Pistol_Aim_Neutral';
       this.anim.overlay(name, 0.12);
     } else this.anim.overlay(null);
+  }
+
+  /** Chamar DEPOIS da animação: mão esquerda segura a arma de duas mãos (espingarda, AK, Uzi). */
+  applyIK(dt) {
+    const h = this.holders[this.def.id];
+    const want = (this.state === 'foot' && h && h.userData.two && h.userData.fore && this.armedPose && this.reloadT <= 0 && this.rollT <= 0 && this.grounded) ? 1 : 0;
+    this.ikW += (want - this.ikW) * Math.min(1, dt * 10);
+    if (this.ikW < 0.03 || !h) return;
+    const b = this.bones; if (!b.upperarm_l || !b.lowerarm_l || !b.hand_l) return;
+    const target = h.userData.fore.getWorldPosition(new THREE.Vector3());
+    solveArmIK(b.upperarm_l, b.lowerarm_l, b.hand_l, target, this.ikW);
   }
 
   _melee(def) {
