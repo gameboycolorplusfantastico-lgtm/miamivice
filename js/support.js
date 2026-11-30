@@ -123,6 +123,8 @@ export class Peds {
     }
     p.placed = false; p.root.visible = false;
   }
+  respawnAll() { for (const p of this.list) { p.placed = false; p.root.visible = false; p.state = 'idle'; } }
+  killAll() { for (const p of this.list) if (p.placed && p.state !== 'dead') { p.state = 'dead'; p.deadT = 0; p.anim.base('Death01', 0.08, { full: true, once: true }); } }
   scare(pos, radius) {
     for (const p of this.list) if (p.placed && p.state !== 'dead' && p.pos.distanceTo(pos) < radius) { p.state = 'flee'; p.t = 6; p.fleeFrom = pos.clone(); p.anim.base('Jog_Fwd_Loop', 0.15, { full: true }); }
   }

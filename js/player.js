@@ -24,6 +24,7 @@ export class Player {
     this.crouch = false; this.rollT = 0; this.landT = 0; this.air = false; this.jumpT = 0;
     this.nextFire = 0; this.reloadT = 0; this.lastShot = -9; this.lockUp = 0; this.meleeT = 0; this.meleeHit = false; this.punchSide = 0;
     this.aiming = false; this.kick = 0; this.hitFlash = 0;
+    this.god = false; this.fly = false; this.speedMul = 1; this.infAmmo = false;
     this.swimming = false; this.ikW = 0; this.armedPose = false;
     this._equip(this.cur);
     this.anim.base('Idle_Loop', 0);
@@ -46,7 +47,7 @@ export class Player {
   }
 
   damage(n) {
-    if (this.state === 'dead' || this.time - (this.spawnTime ?? -9) < 3) return; this.health -= n; this.hitFlash = 0.25;
+    if (this.god || this.state === 'dead' || this.time - (this.spawnTime ?? -9) < 3) return; this.health -= n; this.hitFlash = 0.25;
     if (this.health <= 0) this.die();
   }
   die() {
@@ -100,6 +101,7 @@ export class Player {
     }
     if (this.state === 'drive') { this.anim.update(dt); this.aiming = false; return; }
 
+    if (this.fly) { this._fly(dt, inp, cam); this.anim.update(dt); return; }
     this._foot(dt, inp, cam);
     this.anim.update(dt);
   }
@@ -125,6 +127,7 @@ export class Player {
     else if (inp.sprint && mag > 0.5) { speed = P.sprint; clip = 'Sprint_Loop'; }
     else if (mag < 0.5) { speed = P.walk; clip = 'Walk_Loop'; }
     if (this.reloadT > 0) speed *= 0.6;
+    speed *= this.speedMul;
     const moving = mag > 0.08;
 
     // ---------- rolar
@@ -224,6 +227,17 @@ export class Player {
     } else this.anim.overlay(null);
   }
 
+  /** Modo voar (debug): sem gravidade nem colisão. Pular = subir, agachar = descer. */
+  _fly(dt, inp, cam) {
+    const f = cam.forwardDir(); const right = V3(-Math.cos(cam.yaw), 0, Math.sin(cam.yaw));
+    const v = V3().addScaledVector(f, inp.moveY).addScaledVector(right, inp.moveX);
+    v.y += (inp.jump ? 1 : 0) - (inp.crouch ? 1 : 0);
+    const sp = (inp.sprint ? 45 : 14) * this.speedMul;
+    this.pos.addScaledVector(v, sp * dt); this.vel.set(0, 0, 0); this.vy = 0; this.grounded = false; this.air = false;
+    if (Math.hypot(inp.moveX, inp.moveY) > 0.1) this.yaw = Math.atan2(f.x, f.z);
+    this.root.rotation.y = this.yaw; this.anim.base('Idle_Loop', 0.2); this.anim.overlay(null);
+  }
+
   /** Chamar DEPOIS da animação: mão esquerda segura a arma de duas mãos (espingarda, AK, Uzi). */
   applyIK(dt) {
     const h = this.holders[this.def.id];
@@ -258,7 +272,7 @@ export class Player {
 
   _shoot(def, cam, hud) {
     const now = this.time, s = this.slot;
-    s.mag--; this.nextFire = now + 1 / def.rate; this.lastShot = now;
+    if (!this.infAmmo) s.mag--; this.nextFire = now + 1 / def.rate; this.lastShot = now;
     this.anim.overlay('Pistol_Shoot', 0.03, true); this.lockUp = now + 0.12;
     this.sound.gun(def.snd);
     const holder = this.holders[def.id];

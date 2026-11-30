@@ -283,16 +283,16 @@ export function createSky(scene, renderer) {
   const sunDir = new THREE.Vector3(-0.45, 0.62, 0.35).normalize();
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sun: { value: sunDir } },
+    uniforms: { sun: { value: sunDir }, dim: { value: 1 } },
     vertexShader: 'varying vec3 vP; void main(){ vP=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `varying vec3 vP; uniform vec3 sun;
+    fragmentShader: `varying vec3 vP; uniform vec3 sun; uniform float dim;
       void main(){ float h=clamp(vP.y,-0.1,1.0);
         vec3 top=vec3(0.16,0.43,0.82), mid=vec3(0.55,0.75,0.93), hor=vec3(0.97,0.86,0.72);
         vec3 c=mix(hor,mid,smoothstep(0.0,0.25,h)); c=mix(c,top,smoothstep(0.2,0.9,h));
         float s=max(dot(normalize(vP),normalize(sun)),0.0);
         c+=vec3(1.0,0.85,0.6)*pow(s,24.0)*0.55+vec3(1.0,0.95,0.85)*pow(s,900.0)*3.0;
         if(vP.y<0.0) c=mix(hor,vec3(0.3,0.33,0.36),clamp(-vP.y*6.0,0.0,1.0));
-        gl_FragColor=vec4(c,1.0); }`,
+        gl_FragColor=vec4(c*dim,1.0); }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 24, 16), mat);
   sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);

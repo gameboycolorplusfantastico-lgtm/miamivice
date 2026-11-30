@@ -41,6 +41,15 @@
   #hit::after { transform:translateX(-50%) rotate(-45deg); }
   #settings { position:fixed; right:10px; top:48px; z-index:60; background:#000b; padding:10px 12px; border-radius:10px; font-size:13px; display:none; }
   #settings label { display:block; margin:6px 0; }
+  #dbgBtn { position:fixed; right:52px; top:10px; z-index:60; width:34px; height:34px; border-radius:50%; background:#000a; color:#fff; border:0; font-size:16px; display:none; }
+  #dbg { position:fixed; left:8px; top:8px; z-index:70; width:min(300px,86vw); max-height:84vh; overflow-y:auto; background:#0b0d12ee; border:1px solid #ff3d7f88; border-radius:10px; padding:10px; font-size:13px; display:none; touch-action:pan-y; }
+  #dbg h3 { margin:10px 0 4px; font-size:12px; letter-spacing:.1em; color:#ffb347; text-transform:uppercase; }
+  #dbg .row { display:flex; flex-wrap:wrap; gap:5px; }
+  #dbg button { background:#1d2230; color:#fff; border:1px solid #ffffff22; border-radius:7px; padding:8px 10px; font-size:13px; }
+  #dbg button.on { background:#ff3d7f; }
+  #dbg button.sw { width:34px; height:34px; padding:0; border:2px solid #fff6; }
+  #dbg .info { font-family:ui-monospace,Menlo,monospace; font-size:12px; opacity:.85; white-space:pre; }
+  #dbg input[type=range] { width:100%; }
   #gear { position:fixed; right:10px; top:10px; z-index:60; width:34px; height:34px; border-radius:50%; background:#000a; color:#fff; border:0; font-size:18px; display:none; }
   /* Touch controls */
   #touch { position:fixed; inset:0; z-index:20; display:none; }
@@ -92,6 +101,8 @@
 </div>
 
 <button id="gear">⚙</button>
+<button id="dbgBtn">🛠</button>
+<div id="dbg"></div>
 <div id="settings">
   <label>Qualidade
     <select id="qual"><option value="low">Baixa</option><option value="med">Média</option><option value="high">Alta</option></select>

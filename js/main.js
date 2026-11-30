@@ -8,6 +8,7 @@ import { loadCharacterAssets } from './character.js';
 import { Vehicle } from './vehicle.js';
 import { Player } from './player.js';
 import { Effects, CameraRig, Peds } from './support.js';
+import { setupDebug } from './debug.js';
 
 const $ = (id) => document.getElementById(id);
 const setLoad = (f, t) => { if (t) $('loadTxt').textContent = t; $('loadBar').style.width = Math.round(f * 100) + '%'; };
@@ -37,7 +38,7 @@ function applyQuality() {
 }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); });
 
-let sky, world, assets, player, camRig, fx, peds; const cars = [];
+let sky, world, assets, player, camRig, fx, peds, carGltf, dbg; const cars = [];
 let kills = 0, running = false;
 
 const hud = {
@@ -53,7 +54,7 @@ async function boot() {
     sky = createSky(scene, renderer); applyQuality();
     assets = await loadCharacterAssets((t) => setLoad(0.05, t));
     setLoad(0.08, 'Carregando o Mini Cooper…');
-    const carGltf = await new Promise((res, rej) => new GLTFLoader().load(CONFIG.paths.car, res, undefined, rej));
+    carGltf = await new Promise((res, rej) => new GLTFLoader().load(CONFIG.paths.car, res, undefined, rej));
     world = new World(scene);
     await world.load((f, t) => setLoad(0.1 + f * 0.88, t));
     fx = new Effects(scene);
@@ -67,21 +68,25 @@ async function boot() {
     const taken = [world.spawn];
     const mk = (g, i) => {
       if (!g) return null; taken.push(g);
-      const v = new Vehicle(carGltf, world, paints[i % paints.length]);
-      const yaw = world.roadYaw(g) + (Math.random() < 0.5 ? 0 : Math.PI);
-      v.place(g.x, g.y, g.z, yaw); v.onCrash = (imp) => onCrash(v, imp);
-      scene.add(v.pivot); cars.push(v); return v;
+      return addCar(g, world.roadYaw(g) + (Math.random() < 0.5 ? 0 : Math.PI), paints[i % paints.length]);
     };
     // 1º carro (Mini vermelho) GARANTIDO perto do jogador, alinhado com a rua
     mk(world.findNearbyFlat(5, 12, taken) || world.findRoadSpot(5, 60, taken) || world.findNearbyFlat(5, 40, taken), 0);
     for (let i = 1; i < Q.cars; i++) mk(world.findRoadSpot(20, 260, taken) || world.findNearbyFlat(15, 90, taken), i);
     camRig.yaw = (world.spawnYaw || 0);
     $('msg').textContent = 'Spawn: ' + world.spawnSource + ' · carros: ' + cars.length;
+    dbg = setupDebug({ scene, renderer, player, world, cars, peds, sky, camRig, addCar, input, getQ: () => Q });
     $('loading').classList.add('hidden'); $('start').classList.remove('hidden');
   } catch (e) {
     console.error(e);
     $('loadTxt').textContent = 'Erro ao carregar: ' + (e.message || e) + ' — abra o console (F12). Use um servidor local (veja LEIAME.txt).';
   }
+}
+
+function addCar(g, yaw, paint) {
+  const v = new Vehicle(carGltf, world, paint);
+  v.place(g.x, g.y, g.z, yaw); v.onCrash = (imp) => onCrash(v, imp);
+  scene.add(v.pivot); cars.push(v); return v;
 }
 
 function onCrash(v, imp) {
@@ -95,7 +100,8 @@ function start() {
   input.lock(); running = true; last = performance.now();
 }
 $('playBtn').addEventListener('click', start);
-input.onUnlock = () => { if (running && !input.isTouch) { running = false; $('start').classList.remove('hidden'); $('playBtn').textContent = 'CONTINUAR'; } };
+canvas.addEventListener('click', () => { if (running && !(dbg && dbg.open)) input.lock(); });
+input.onUnlock = () => { if (running && !input.isTouch && !(dbg && dbg.open)) { running = false; $('start').classList.remove('hidden'); $('playBtn').textContent = 'CONTINUAR'; } };
 $('gear').addEventListener('click', () => { const s = $('settings'); s.style.display = s.style.display === 'block' ? 'none' : 'block'; });
 $('qual').value = qualityKey;
 $('qual').addEventListener('change', (e) => { qualityKey = e.target.value; localStorage.setItem('ms_q', qualityKey); Q = CONFIG.quality[qualityKey]; applyQuality(); });
@@ -130,6 +136,7 @@ function frame(now) {
   player.applyIK(dt);
   peds.update(dt, { pos: driving ? player.car.pivot.position : player.pos }, cars, () => hud.kill());
   fx.update(dt);
+  dbg && dbg.update(dt);
 
   // ---- câmera
   const mode = player.state === 'drive' ? 'car' : (player.aiming ? 'aim' : 'foot');
